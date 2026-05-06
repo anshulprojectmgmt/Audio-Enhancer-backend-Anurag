@@ -40,6 +40,9 @@ logger.info(f"Initial RAM Usage: {INITIAL_MEMORY:.2f} MB")
 RUNPOD_API_KEY = os.getenv("RUNPOD_API_KEY") # Make sure this is in your .env file
 RUNPOD_ENDPOINT_URL = os.getenv("RUNPOD_ENDPOINT_URL") # Make sure this is in your .env file (the /runsync URL)
 MAX_CONCURRENT_RUNPOD_REQUESTS = 5 # Control how many requests hit RunPod simultaneously (adjust as needed for cost/speed)
+FFMPEG_BIN_DIR = os.getenv("FFMPEG_BIN_DIR")
+FFMPEG_PATH = os.getenv("FFMPEG_PATH")
+FFPROBE_PATH = os.getenv("FFPROBE_PATH")
 
 if not RUNPOD_API_KEY:
     logger.error("RUNPOD_API_KEY not found in environment variables.")
@@ -65,6 +68,39 @@ def log_performance(step_name, start_time):
     print(f"    - System RAM Usage: {ram_usage}%")
     print(f"    - System SWAP Usage: {swap_usage}%")
     print("="*80 + "\n")
+
+
+def resolve_media_tool(tool_name: str) -> str:
+    explicit_path = FFMPEG_PATH if tool_name == "ffmpeg" else FFPROBE_PATH
+    if explicit_path and os.path.exists(explicit_path):
+        return explicit_path
+
+    if FFMPEG_BIN_DIR:
+        candidate = os.path.join(FFMPEG_BIN_DIR, f"{tool_name}.exe" if os.name == "nt" else tool_name)
+        if os.path.exists(candidate):
+            return candidate
+
+    path_match = shutil.which(tool_name)
+    if path_match:
+        return path_match
+
+    if os.name == "nt":
+        winget_candidate = os.path.join(
+            os.path.expanduser("~"),
+            "AppData",
+            "Local",
+            "Microsoft",
+            "WinGet",
+            "Packages",
+            "Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe",
+            "ffmpeg-8.1.1-full_build",
+            "bin",
+            f"{tool_name}.exe",
+        )
+        if os.path.exists(winget_candidate):
+            return winget_candidate
+
+    return tool_name
 
 
 # --- Initialize FastAPI App ---
@@ -115,6 +151,8 @@ def run_ffmpeg(cmd, desc):
     MAX_RETRIES = 3
     RETRY_DELAY = 2
     attempt = 0
+    if cmd and cmd[0] == "ffmpeg":
+        cmd = [resolve_media_tool("ffmpeg"), *cmd[1:]]
     while attempt < MAX_RETRIES:
         try:
             result = subprocess.run(cmd, check=True, capture_output=True, text=True)
@@ -159,7 +197,7 @@ def call_gemini(prompt: str) -> str:
 def get_media_duration(path: str) -> float:
     try:
         result = subprocess.run([
-            "ffprobe", "-v", "error", "-show_entries", "format=duration",
+            resolve_media_tool("ffprobe"), "-v", "error", "-show_entries", "format=duration",
             "-of", "default=noprint_wrappers=1:nokey=1", path
         ], capture_output=True, text=True, check=True)
         return float(result.stdout.strip())
@@ -586,10 +624,8 @@ async def process_video(file: UploadFile = File(...)):
         try:
             # We want to delete the large, single files
             files_to_delete = [
-                local_video_path,   # The downloaded original video
-                final_video_path,   # The generated final video
-                final_audio_path,   # The stitched final audio
-                ass_path            # The generated caption file
+                local_video_path,
+                local_audio_path,
             ]
             
             for f in files_to_delete:
@@ -1102,9 +1138,13 @@ async def get_upload_url(request: UploadRequest):
 def read_root():
     return {"message": "Audio Enhancer API is running"}
 
+@app.get("/healthz")
+def healthz():
+    return {"status": "ok"}
 
 
 
 import uvicorn
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    port = int(os.getenv("PORT", 8000))
+    uvicorn.run(app, host="0.0.0.0", port=port)

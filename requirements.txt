@@ -8,7 +8,7 @@ pandas
 aiohttp
 psutil
 python-dotenv
-deepgram-sdk
+deepgram-sdk==3.7.7
 google-generativeai
 python-multipart
 requests

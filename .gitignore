@@ -1,13 +1,41 @@
 # Python
 __pycache__/
 *.pyc
+*.pyo
+*.pyd
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
 # Environment
 .env
+.env.*
+!.env.example
+.venv
+venv/
+env/
 
 # App Data (NEVER commit this)
 Data/
 final_local_videos/
+sheets_log.csv
+*.log
+*.tmp
+*.temp
+
+# Generated media
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.webm
+*.ass
 
 # OS
 .DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
